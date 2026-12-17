@@ -1,0 +1,40 @@
+name: keepalive
+
+# O GitHub desativa workflows agendados (scan.yml) após 60 dias sem atividade no repo.
+# Este workflow faz um commit mensal mínimo em .github/keepalive na main para manter o repo ativo.
+# Fica separado do scan.yml para que o deploy continue só com permissão de leitura do conteúdo.
+# O commit é feito pelo GITHUB_TOKEN, que não dispara outros workflows (sem deploy extra e sem loop).
+on:
+  schedule:
+    - cron: '53 12 1 * *'   # dia 1 de cada mês, 12:53 UTC = 09:53 BRT
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: keepalive
+  cancel-in-progress: false
+
+jobs:
+  keepalive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write    # único job que grava: commit mensal em .github/keepalive
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+      - name: Atualizar .github/keepalive
+        run: date -u +%Y-%m-%dT%H:%M:%SZ > .github/keepalive
+      - name: Commit (só se mudou)
+        run: |
+          # git add antes: na primeira execução o arquivo ainda não é versionado e "git diff" não o enxerga.
+          git add .github/keepalive
+          if git diff --cached --quiet -- .github/keepalive; then
+            echo "sem mudança"; exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "chore: keepalive mensal [skip ci]"
+          git push origin HEAD:main
